@@ -2,6 +2,7 @@
 import * as X from './texture.js';
 import * as C from './scena.js';
 import * as S from './suoni.js';
+import * as V from './voce.js';
 import { SMORFIA, conArticolo, euro } from './smorfia.js';
 
 const $ = s => document.querySelector(s), body = document.body;
@@ -21,9 +22,9 @@ function collega() {
   clearTimeout(collega.t);
   if (ws && ws.readyState < 2) return;
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
-  const mio = ws;
-  ws.onopen = () => { tentativi = 0; rttMin = 1e9; ping(); if (dentro) manda({ t: 'rientra', ...dentro, forza: true }); else if (voluto) { manda(voluto); } avviso(''); };
-  ws.onmessage = e => { if (mio === ws) riceve(JSON.parse(e.data)); };
+  const mio = ws; ws.binaryType = 'arraybuffer';
+  ws.onopen = () => { tentativi = 0; rttMin = 1e9; ping(); if (dentro) manda({ t: 'rientra', ...dentro, forza: true }); else if (voluto) manda(voluto); avviso(''); };
+  ws.onmessage = e => { if (mio !== ws) return; if (typeof e.data === 'string') riceve(JSON.parse(e.data)); else V.audio(e.data); };
   ws.onclose = () => { if (mio !== ws || finito) return; tentativi++; if (dentro) { fraseEvento = null; frase(); } else if (tentativi > 1) avviso('Il server si sta svegliando: può volerci un minuto…'); collega.t = setTimeout(collega, Math.min(4000, 400 * tentativi)); };
 }
 const manda = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); else return false; return true; };
@@ -41,6 +42,7 @@ function riceve(m) {
       dentro = { codice: m.codice, token: m.token }; voluto = null;
       mem.scrivi('posto-' + m.codice, m.token); mem.scrivi('posto', JSON.stringify(dentro), sess);
       history.replaceState(null, '', '?stanza=' + m.codice); schermoAcceso();
+      V.ricollega();
       if (!mem.leggi('guida')) { mem.scrivi('guida', '1'); guida(0); }
       break;
     case 'nonRientrato': dentro = null; mem.scrivi('posto', null, sess); if (stato || !m.esiste) tornaInizio(m.esiste ? '' : 'Questa stanza non c\'è più: creane una nuova.'); break;
@@ -52,18 +54,32 @@ function riceve(m) {
     case 'titolare': if (stato) dici(m.id === stato.io.id ? 'Ora il titolare sei tu!' : `Ora il titolare è ${m.nome}`, 3500); break;
     case 'acquisto': if (stato) { C.acquisto(m.id, m.id === stato.io.id); if (m.id === stato.io.id) S.legno(.3); } break;
     case 'inizio': dici('Si comincia! In palio c\'è l\'ambo', 2600); cambiaVista('cartelle'); break;
+    case 'preparazione': preparazione(m); break;
     case 'estrazione': estrazione(m); break;
+    case 'chiacchiera': fumetto(m); break;
+    case 'regalo': dici('Avevi finito i soldi: la nonna ti regala 5,00 €', 5000); S.monete(6, .8); break;
+    case 'microfono': if (stato && m.id !== stato.io.id) dici(m.attiva ? `${m.nome} ha acceso il microfono: ora si sente` : `${m.nome} ha spento il microfono`, 3000); if (!m.attiva) segnaParla(m.id, false); break;
+    case 'segnale': V.segnale(m); break;
+    case 'parla': segnaParla(m.id, m.v); break;
     case 'vittoria': vittoria(m); break;
   }
 }
 
 // ---------- eventi della partita ----------
 const oraServer = () => Date.now() + scarto;
+function preparazione(m) { // paniere, tamburi, pezzetto coperto
+  numeroInArrivo = true; clearTimeout(estrazione.t); $('#didascalia').classList.remove('vedi'); comandi();
+  const manca = Math.max(0, Math.min(8000, m.mostraAlle - oraServer())), per = PREMIO_CON_ART[m.premio];
+  C.prepara(manca, m.attesi.length > 0);
+  let t = 'Che numero sarà?';
+  if (m.attesi.length) {
+    const io = m.attesi.some(g => g.id === stato.io.id), altri = m.attesi.filter(g => g.id !== stato.io.id).map(g => g.nome);
+    t = io ? (altri.length ? `Manca un numero per ${per}: a te e ${altri.length > 1 ? `ad altri ${altri.length}` : `a ${altri[0]}`}!` : `Ti manca un numero per ${per}!`) : altri.length > 2 ? `In ${altri.length} aspettano un numero per ${per}!` : `A ${altri.join(' e ')} manca un numero per ${per}!`;
+  }
+  dici(t, manca + 400);
+}
 function estrazione(m) {
-  numeroInArrivo = true; clearTimeout(estrazione.t);
-  $('#didascalia').classList.remove('vedi'); comandi();
-  const manca = Math.max(0, Math.min(1500, m.mostraAlle - oraServer()));
-  C.estrai(m.n, manca, 2050, () => {
+  C.scopri(m.n, Math.max(0, Math.min(1500, m.mostraAlle - oraServer())), 2050, () => {
     numeroInArrivo = false;
     const s = SMORFIA[m.n]; $('#didascalia b').textContent = m.n; $('#didascalia span').textContent = maiusc(s);
     posaDidascalia(); $('#didascalia').classList.add('vedi');
@@ -71,6 +87,40 @@ function estrazione(m) {
     dici(`È uscito ${conArticolo(m.n)}`, 3600);
     S.parla(`${m.n}, ${s}`);
   });
+}
+
+// ---------- coprire i numeri: da soli o con il tocco ----------
+let manuale = mem.leggi('copri') === 'tocco', toccati = new Set(), giroToccati = '';
+function preparaTocchi() { // i fagioli messi a mano si ritrovano anche ricaricando la pagina
+  const k = stato.codice + '-' + stato.io.id + '-' + stato.giro; if (k === giroToccati) return; giroToccati = k; toccati = new Set();
+  try { const x = JSON.parse(mem.leggi('tocchi', sess)); if (x && x.k === k) toccati = new Set(x.v); } catch { /* niente */ }
+  C.impostaMiei(manuale ? toccati : null);
+}
+function salvaTocchi() { mem.scrivi('tocchi', JSON.stringify({ k: giroToccati, v: [...toccati] }), sess); }
+function impostaModo(tocco) {
+  if (manuale && !tocco && stato) { toccati.clear(); } else if (!manuale && tocco && stato) stato.io.cartelle.forEach((k, i) => k.flat().forEach(n => { if (n && stato.estratti.includes(n)) toccati.add(i + ':' + n); }));
+  manuale = tocco; mem.scrivi('copri', tocco ? 'tocco' : 'auto'); salvaTocchi(); C.impostaMiei(tocco ? toccati : null); segnaModo();
+  if (stato) dici(tocco ? 'Quando esce un tuo numero, toccalo sulla cartella' : 'I numeri si coprono da soli', 3500);
+}
+function segnaModo() { document.querySelectorAll('.modo button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.m === 'tocco') === manuale)); }
+function tocco(cosa, i, n) {
+  if (cosa !== 'numero') return cambiaVista(cosa);
+  if (!manuale || !stato || body.dataset.schermata !== 'partita' || toccati.has(i + ':' + n)) return;
+  if (!stato.estratti.includes(n)) { dici(`${maiusc(conArticolo(n))} non è ancora uscito`, 1800); return; }
+  C.copri(i, n); salvaTocchi(); if (navigator.vibrate) navigator.vibrate(12);
+}
+
+// ---------- chi parla ----------
+const parlano = new Set();
+function segnaParla(id, v) {
+  if (v) parlano.add(id); else parlano.delete(id);
+  const nomi = stato ? stato.giocatori.filter(g => parlano.has(g.id)).map(g => g.id === stato.io.id ? 'Tu' : g.nome) : [], p = $('#parlano');
+  p.hidden = !nomi.length; p.textContent = nomi.length ? `${nomi.slice(0, 3).join(', ')} ${nomi.length > 1 || nomi[0] === 'Tu' ? (nomi.length > 1 ? 'parlano' : 'parli') : 'parla'}…` : ''; p.style.top = $('#alto').offsetHeight + 8 + 'px';
+  S.abbassa([...parlano].some(x => stato && x !== stato.io.id));
+}
+function fumetto(m) {
+  const f = $('#fumetto'); clearTimeout(fumetto.t); f.children[0].textContent = m.nome; f.children[1].textContent = m.testo; f.hidden = false; f.style.bottom = $('#basso').offsetHeight + 10 + 'px';
+  fumetto.t = setTimeout(() => { f.hidden = true; }, 2600 + m.testo.length * 45); S.parlaClaude(m.testo);
 }
 function posaDidascalia() { // subito sotto il pezzetto di legno grande
   const a = $('#alto').offsetHeight, b = $('#basso').offsetHeight, h = innerHeight - a - b, r = Math.min(innerWidth * .3, h * .33, 190);
@@ -117,8 +167,8 @@ function testoFrase() {
     return `Aspetta che ${nomeTit} inizi la partita`;
   }
   if (s.fase === 'partita') {
-    if (s.auto.attiva) return 'I numeri escono da soli: guarda le tue cartelle';
-    if (tit) return 'Premi "Estrai"';
+    if (s.auto.attiva) return manuale && n ? 'Se hai il numero, toccalo sulla cartella' : 'I numeri escono da soli: guarda le tue cartelle';
+    if (tit) return manuale && s.estratti.length ? 'Copri i tuoi numeri, poi premi "Estrai"' : 'Premi "Estrai"';
     if (!n) return 'Il giro è già iniziato: giochi al prossimo';
     if (s.premioCorrente > 0 && C.quasi(s).length) return `Ti manca un numero per ${PREMIO_CON_ART[s.premi[s.premioCorrente].nome]}!`;
     return s.estratti.length ? `Aspetta che ${nomeTit} estragga` : 'Aspetta che il titolare estragga';
@@ -131,6 +181,8 @@ function nuovoStato(m) {
   if (rttMin > 1e8) scarto = m.ora - Date.now();
   const primo = !stato; stato = m; dentro && (dentro.codice = m.codice);
   if (primo) { fraseEvento = null; vista = 'cartelle'; C.pulisci(); }
+  if (m.tessera) mem.scrivi('borsa-' + m.io.nome.toLowerCase(), m.tessera);
+  preparaTocchi(); V.aggiorna(m); for (const id of [...parlano]) if (!m.giocatori.some(g => g.id === id && g.voce && g.connesso)) segnaParla(id, false);
   disegna(); misura(); C.aggiorna(m); if (primo) { segnaVista(); C.impostaVista('cartelle'); }
 }
 function disegna() {
@@ -144,6 +196,7 @@ function disegna() {
   const p = s.premi[s.premioCorrente];
   $('#palioNome').textContent = p ? `In palio: ${p.nome}` : 'Premi finiti'; $('#palioValore').textContent = p ? euro(p.valore) : '–';
   $('#codice').textContent = s.codice;
+  const claude = s.giocatori.some(g => g.bot); $('#bClaude').textContent = claude ? '− Claude' : '+ Claude'; $('#bClaude').hidden = !tit; $('#mClaude').hidden = !tit || s.fase !== 'attesa'; $('#mClaude').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.v === 'si') === claude));
   const n = s.io.cartelle.length;
   $('#quante').textContent = n >= 6 ? 'Ne hai 6: è il massimo' : s.io.saldo < 20 ? 'Soldi finiti' : `0,20 € · ne hai ${n}/6`;
   $('#bCompra').disabled = n >= 6 || s.io.saldo < 20;
@@ -170,7 +223,7 @@ function voce(g, tag, extra) {
   if (g.id === stato.io.id) li.className = 'io'; if (!g.connesso) li.classList.add('assente');
   if (tag) { const i = document.createElement('i'); i.textContent = tag; li.append(i); } li.append(sp, sm, b); return li;
 }
-function elenco() { $('#elenco').replaceChildren(...stato.giocatori.map(g => voce(g, '', [g.id === stato.titolare && 'titolare', !g.connesso && 'scollegato', g.cartelle === 1 ? '1 cartella' : g.cartelle + ' cartelle'].filter(Boolean).join(' · ')))); }
+function elenco() { $('#elenco').replaceChildren(...stato.giocatori.map(g => voce(g, '', [g.id === stato.titolare && 'titolare', g.bot && 'automatico', g.voce && 'microfono acceso', !g.connesso && 'scollegato', g.cartelle === 1 ? '1 cartella' : g.cartelle + ' cartelle'].filter(Boolean).join(' · ')))); }
 function classifica(tit, nt) {
   const o = [...stato.giocatori].sort((a, b) => b.saldo - a.saldo); let pos = 0, prec = -1;
   $('#classifica').replaceChildren(...o.map((g, i) => { if (g.saldo !== prec) { pos = i + 1; prec = g.saldo; } return voce(g, pos + '°', g.vinto ? `+${euro(g.vinto)}` : ''); }));
@@ -192,9 +245,14 @@ function cambiaVista(v) { if (v === 'giocatori') { $('#dGiocatori').showModal();
 
 function avviso(t) { const a = $('#avviso'); a.textContent = t; a.hidden = !t; }
 function tornaInizio(t) {
-  stato = null; dentro = null; body.dataset.schermata = 'inizio'; body.classList.remove('titolare'); $('#fine').hidden = true;
+  V.azzera(); segnaMic(); parlano.clear(); $('#parlano').hidden = true; $('#fumetto').hidden = true; S.basta();
+  stato = null; dentro = null; giroToccati = ''; body.dataset.schermata = 'inizio'; body.classList.remove('titolare'); $('#fine').hidden = true;
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
-  history.replaceState(null, '', location.pathname); $('#zonaCrea').hidden = false; $('#cod').value = ''; avviso(t || ''); mostraDemo();
+  history.replaceState(null, '', location.pathname); $('#zonaCrea').hidden = false; $('#cod').value = ''; avviso(t || ''); mostraDemo(); mostraTasca();
+}
+function mostraTasca() { // quanti soldi ha già chi torna a giocare
+  const t = (mem.leggi('borsa-' + $('#nome').value.trim().toLowerCase()) || '').split('.');
+  $('#tasca').textContent = t.length === 4 ? `Bentornato! In tasca hai ${euro(+t[2])} (soldi finti, salvati su questo dispositivo).` : 'Soldi finti, solo per gioco: si parte con 5,00 € e restano salvati su questo dispositivo.';
 }
 
 // ---------- comandi ----------
@@ -202,7 +260,7 @@ function entraIn(m) {
   const nome = $('#nome').value.trim();
   if (!nome) { avviso('Prima scrivi il tuo nome.'); $('#nome').focus(); return; }
   if (m.t === 'entra' && m.codice.length !== 4) { avviso('Il codice ha 4 lettere: chiedilo a chi ha creato la stanza.'); $('#cod').focus(); return; }
-  mem.scrivi('nome', nome); avviso(''); const r = { ...m, nome };
+  mem.scrivi('nome', nome); avviso(''); const r = { ...m, nome, borsa: mem.leggi('borsa-' + nome.toLowerCase()) || undefined };
   if (!manda(r)) { voluto = r; avviso('Mi collego al server…'); collega(); }
 }
 $('#bCrea').onclick = () => entraIn({ t: 'crea' });
@@ -218,14 +276,31 @@ $('#bInvita').onclick = async () => {
   try { if (navigator.share && matchMedia('(pointer:coarse)').matches) return await navigator.share({ title: 'Tombola', text, url }); } catch (e) { if (e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(url); dici('Link copiato: mandalo agli altri', 3500); } catch { prompt('Copia questo link e mandalo agli altri:', url); }
 };
-$('#bEsci').onclick = () => { $('#esciTesto').textContent = stato.fase === 'partita' ? 'Le tue cartelle restano in gioco fino alla fine del giro.' : 'Se rientri da questo dispositivo ritrovi i tuoi soldi.'; $('#dEsci').returnValue = ''; $('#dEsci').showModal(); };
+function chiediUscita() { $('#esciTesto').textContent = stato.fase === 'partita' ? 'Le tue cartelle restano in gioco fino alla fine del giro.' : 'Se rientri da questo dispositivo ritrovi i tuoi soldi.'; $('#dEsci').returnValue = ''; $('#dEsci').showModal(); }
 $('#dEsci').onclose = () => { if ($('#dEsci').returnValue === 'si') { manda({ t: 'esci' }); mem.scrivi('posto', null, sess); tornaInizio(); } };
 $('#dDentro').onclose = e => { const c = $('#cod').value.toUpperCase(); if (e.target.returnValue === 'si') manda({ t: 'rientra', codice: c, token: mem.leggi('posto-' + c), forza: true }); };
-const ICO = { voce: '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/></svg>', muta: '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="m17 9 5 6m0-6-5 6"/></svg>', esci: '<svg viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg>' };
-let voceOn = mem.leggi('voce') !== 'no';
-function segnaVoce() { const b = $('#bVoce'); b.innerHTML = voceOn ? ICO.voce : ICO.muta; b.setAttribute('aria-label', voceOn ? 'Voce accesa' : 'Voce spenta'); S.impostaVoce(voceOn); }
-$('#bVoce').onclick = () => { voceOn = !voceOn; mem.scrivi('voce', voceOn ? 'si' : 'no'); segnaVoce(); dici(voceOn ? (S.voceMancante() ? 'Questo dispositivo non ha una voce italiana' : 'Voce accesa') : 'Voce spenta', 2200); };
-$('#bEsci').innerHTML = ICO.esci; segnaVoce();
+const ICO = { };
+Object.assign(ICO, { mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>', micNo: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M4 4l16 16"/></svg>', menu: '<svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>' });
+let voceOn = mem.leggi('voce') !== 'no', suoniOn = mem.leggi('suoni') !== 'no';
+function segnaVoce() { S.impostaVoce(voceOn); S.impostaSuoni(suoniOn); for (const [id, v] of [['#mVoce', voceOn], ['#mSuoni', suoniOn]]) $(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.v === 'si') === v)); }
+$('#mVoce').onclick = e => { if (!e.target.dataset.v) return; voceOn = e.target.dataset.v === 'si'; mem.scrivi('voce', voceOn ? 'si' : 'no'); segnaVoce(); if (voceOn && S.voceMancante()) dici('Questo dispositivo non ha una voce italiana', 3000); };
+$('#mSuoni').onclick = e => { if (!e.target.dataset.v) return; suoniOn = e.target.dataset.v === 'si'; mem.scrivi('suoni', suoniOn ? 'si' : 'no'); segnaVoce(); S.legno(1); };
+document.querySelectorAll('.modo').forEach(x => { x.onclick = e => { if (e.target.dataset.m) impostaModo(e.target.dataset.m === 'tocco'); }; });
+$('#bClaude').onclick = () => manda({ t: 'claude', attiva: !stato.giocatori.some(g => g.bot) });
+$('#mClaude').onclick = e => { if (e.target.dataset.v) manda({ t: 'claude', attiva: e.target.dataset.v === 'si' }); };
+$('#bMenu').innerHTML = ICO.menu; $('#bMenu').onclick = () => { $('#dMenu').returnValue = ''; $('#dMenu').showModal(); };
+$('#dMenu').onclose = () => { if ($('#dMenu').returnValue === 'esci') chiediUscita(); };
+function segnaMic() { const b = $('#bMic'), v = V.acceso(); b.innerHTML = v ? ICO.mic : ICO.micNo; b.classList.toggle('acceso', v); b.setAttribute('aria-label', v ? 'Spegni il microfono' : 'Accendi il microfono'); }
+let micInCorso = false;
+$('#bMic').onclick = async () => {
+  if (micInCorso) return; micInCorso = true;
+  try {
+    if (V.acceso()) { V.spegni(); dici('Microfono spento', 2000); } else { await V.accendi(); if (!stato) V.spegni(false); else dici('Microfono acceso: gli altri ti sentono', 3000); }
+  } catch { dici('Per parlare devi permettere l\'uso del microfono', 4000); }
+  micInCorso = false; segnaMic();
+};
+V.prepara({ manda, mandaBin: b => { if (collegato() && ws.bufferedAmount < 40000) ws.send(b); } });
+segnaMic(); segnaVoce(); segnaModo(); $('#nome').addEventListener('input', () => mostraTasca());
 $('#bGuida').onclick = () => guida(0);
 addEventListener('pointerdown', () => { S.sblocca(); S.sbloccaVoce(); }, true); addEventListener('keydown', () => { S.sblocca(); S.sbloccaVoce(); }, true);
 
@@ -233,8 +308,8 @@ addEventListener('pointerdown', () => { S.sblocca(); S.sbloccaVoce(); }, true); 
 const ESEMPIO = [[3, 0, 21, 0, 45, 0, 62, 77, 0], [0, 14, 0, 33, 0, 58, 0, 79, 90], [8, 0, 27, 0, 49, 0, 66, 0, 85]];
 const PASSI = [
   ['Compra le cartelle', 'Ogni cartella costa 0,20 € (soldi finti). Puoi averne fino a 6. Quello che spendete finisce nel montepremi.'],
-  ['Esce un numero', 'Il titolare preme "Estrai" e dal paniere esce un numero, uguale per tutti nello stesso momento.'],
-  ['Si copre da solo', 'Se hai quel numero, un fagiolo lo copre. Quando una riga si illumina, ti manca un numero solo!'],
+  ['Esce un numero', 'Il titolare preme "Estrai". Il numero esce coperto, poi si gira: tutti lo vedono nello stesso momento.'],
+  ['Copri i numeri', 'Se hai quel numero, un fagiolo lo copre. Se preferisci, puoi toccarlo tu. Riga illuminata: manca un numero solo!'],
   ['Vinci i premi', 'Sulla stessa riga: 2 numeri ambo, 3 terno, 4 quaterna, 5 cinquina. Tutta la cartella: tombola! Le vincite le controlla il gioco.'],
 ];
 function guida(i) {
@@ -273,14 +348,14 @@ function mostraDemo() {
   st.setProperty('--legno', urla(l, 'jpeg'));
   try { await Promise.race([Promise.all(['900 20px Besley', '700 20px Besley', '500 20px Besley', '700 20px Caveat'].map(f => document.fonts.load(f, 'Aa0€'))), new Promise(r => setTimeout(r, 4000))]); } catch { /* si usano i caratteri di sistema */ }
   X.disegnaMoneta($('#monetina').getContext('2d'), 48, 48, 47, 20);
-  if (!C.avviaScena($('#scena'), cambiaVista)) { avviso('Questo browser non riesce a mostrare il tavolo in 3D: prova con Chrome, Safari o Edge aggiornati.'); return; }
+  if (!C.avviaScena($('#scena'), tocco)) { avviso('Questo browser non riesce a mostrare il tavolo in 3D: prova con Chrome, Safari o Edge aggiornati.'); return; }
   misura(); mostraDemo();
-  $('#nome').value = mem.leggi('nome') || '';
+  $('#nome').value = mem.leggi('nome') || ''; mostraTasca();
   const c = (new URLSearchParams(location.search).get('stanza') || '').toUpperCase().slice(0, 4);
   let mio = null; try { mio = JSON.parse(mem.leggi('posto', sess)); } catch { /* niente */ }
   if (c) { $('#cod').value = c; $('#zonaCrea').hidden = true; }
   if (mio && (!c || mio.codice === c)) dentro = mio; // stessa finestra ricaricata: si rientra subito
   else if (c && mem.leggi('posto-' + c)) voluto = { t: 'rientra', codice: c, token: mem.leggi('posto-' + c) };
   collega();
-  if (location.search.includes('qualita')) window._tombola = { stato: () => stato, C }; // solo per le prove
+  if (location.search.includes('qualita')) window._tombola = { stato: () => stato, C, V }; // solo per le prove
 })();

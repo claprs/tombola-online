@@ -250,7 +250,7 @@ export function avviaScena(canvas, alTocco) {
 
   O.grande = new T.Group(); G.cg = X.tela(512, 512); G.cgr = X.tela(512, 512); G.tg = tex(G.cg); G.tgr = tex(G.cgr, { srgb: false });
   const facciaG = new T.Mesh(new T.CircleGeometry(.82, 64).rotateX(-Math.PI / 2).translate(0, .508, 0), std({ map: G.tg, bumpMap: G.tgr, bumpScale: 5, roughness: .45 }));
-  O.grande.add(mesh(new T.LatheGeometry(G.corpo.parameters.points, 64), M.pezzo), facciaG); O.grande.visible = false; scena.add(O.grande);
+  O.grande.add(mesh(new T.LatheGeometry(G.corpo.parameters.points, 64), M.pezzo), facciaG); G.cd = X.tela(512, 512); X.disegnaDietro(G.cd.getContext('2d'), 256, 256, 256); O.grande.add(new T.Mesh(new T.CircleGeometry(.8, 64).rotateX(Math.PI / 2).rotateY(Math.PI).translate(0, -.006, 0), std({ map: tex(G.cd), roughness: .5 }))); O.grande.visible = false; scena.add(O.grande);
   O.decori = creaDecori(); O.decori.forEach(d => scena.add(d));
   O.trofei = new T.Group(); scena.add(O.trofei);
 
@@ -349,7 +349,8 @@ function puntatore(c, alTocco) {
   let y0 = null, mosso = 0;
   c.addEventListener('pointerdown', e => { y0 = e.clientY; mosso = 0; c.setPointerCapture(e.pointerId); });
   c.addEventListener('pointermove', e => { if (y0 === null) return; const dy = e.clientY - y0; y0 = e.clientY; mosso += Math.abs(dy); scorrimento(-dy); });
-  c.addEventListener('pointerup', e => { y0 = null; if (mosso < 6 && !demo) { const v = V((e.clientX / W) * 2 - 1, 1 - (e.clientY / H) * 2, .5).unproject(cam).sub(cam.position).normalize(), k = -cam.position.y / v.y, x = cam.position.x + v.x * k, z = cam.position.z + v.z * k; if (Math.abs(x - L.lista[0]) < 5 && Math.abs(z - L.lista[1]) < 5.4) alTocco('giocatori'); } });
+  c.addEventListener('pointerup', e => { y0 = null; if (mosso < 6 && !demo) { const v = V((e.clientX / W) * 2 - 1, 1 - (e.clientY / H) * 2, .5).unproject(cam).sub(cam.position).normalize(), k = -cam.position.y / v.y, x = cam.position.x + v.x * k, z = cam.position.z + v.z * k; if (Math.abs(x - L.lista[0]) < 5 && Math.abs(z - L.lista[1]) < 5.4) return alTocco('giocatori');
+      for (const [i, p] of postoCartelle(O.cartelle.length || 1).entries()) { if (!O.cartelle[i]) break; const c = Math.floor(((x - p.x) / p.s + K.L / 2 - K.mx) / K.cw), r = Math.floor(((z - p.z) / p.s + K.A / 2 - K.my) / K.ch); if (c >= 0 && c < 9 && r >= 0 && r < 3) { const n = stato.io.cartelle[i][r][c]; if (n) alTocco('numero', i, n); return; } } } });
   c.addEventListener('pointercancel', () => { y0 = null; });
   c.addEventListener('wheel', e => scorrimento(e.deltaY), { passive: true });
 }
@@ -417,12 +418,16 @@ function faiCartella(celle, i, ris, opz) {
   return g;
 }
 const segni = new Map();
-function segnalini(conAnimazione) {
+let miei = null; // null = si coprono da soli, altrimenti l'insieme dei numeri toccati
+export function impostaMiei(m) { miei = m; if (stato && !demo) { segnalini(false); illumina(); } }
+export function copri(i, n) { miei.add(i + ':' + n); segnalini(true, true); illumina(); }
+function coperto(i, n, usciti) { return usciti.has(n) && (demo || !miei || miei.has(i + ':' + n)); }
+function segnalini(conAnimazione, subito) {
   const usciti = new Set(stato.estratti), tieni = new Set(); let nuovi = 0;
   stato.io.cartelle.forEach((k, i) => k.forEach((riga, r) => riga.forEach((n, c) => {
-    if (!n || !usciti.has(n)) return; const ch = i + ':' + n; tieni.add(ch);
+    if (!n || !coperto(i, n, usciti)) return; const ch = i + ':' + n; tieni.add(ch);
     if (!segni.has(ch)) { const q = X.caso(n * 31 + i * 7), s = { i, r, c, buccia: q() < .3, rot: (q() - .5) * .9 + (q() < .5 ? Math.PI : 0), dx: (q() - .5) * .42, dz: .58 + q() * .14, h: 0 }; segni.set(ch, s);
-      if (conAnimazione) { s.h = 6; const d = 500 + nuovi++ * 90; muovi(380, t => { s.h = 6 * (1 - t); disegnaSegni(); }, { ritardo: d, curva: t => t * t, fine: S.fagiolino }); } }
+      if (conAnimazione) { s.h = 6; const d = subito ? 0 : 500 + nuovi++ * 90; muovi(380, t => { s.h = 6 * (1 - t); disegnaSegni(); }, { ritardo: d, curva: t => t * t, fine: S.fagiolino }); } }
   })));
   for (const ch of segni.keys()) if (!tieni.has(ch)) segni.delete(ch);
   disegnaSegni();
@@ -435,7 +440,7 @@ function disegnaSegni() {
 export function quasi(s) { // righe (o cartelle) a cui manca un solo numero per il premio in palio
   const out = []; if (s.fase !== 'partita') return out;
   const u = new Set(s.estratti), serve = [2, 3, 4, 5, 15][s.premioCorrente];
-  s.io.cartelle.forEach((k, i) => { if (serve === 15) { if (k.flat().filter(n => u.has(n)).length === 14) out.push([i, 3]); } else k.forEach((r, j) => { if (r.filter(n => u.has(n)).length === serve - 1) out.push([i, j]); }); });
+  s.io.cartelle.forEach((k, i) => { if (serve === 15) { if (k.flat().filter(n => n && coperto(i, n, u)).length === 14) out.push([i, 3]); } else k.forEach((r, j) => { if (r.filter(n => n && coperto(i, n, u)).length === serve - 1) out.push([i, j]); }); });
   return out;
 }
 let respiro;
@@ -486,41 +491,61 @@ export function scuoti(ms) {
     O.dentroPos.forEach((p, i) => O.dentro.metti(i, p[6], matrice(p[0] * (1 - .1 * f), p[1] + Math.abs(Math.sin(a * 19 + p.f)) * .9 * f, p[2] * (1 - .1 * f), p[3] + Math.sin(a * 14 + p.f) * f, p[4] + a * 3 * f, p[5], 1)));
   }, { curva: t => t });
 }
-// Il numero salta fuori dal paniere, rotola, si ferma grande al centro e poi va sul tabellone.
-export function estrai(n, msMostra, msTieni, quandoGrande) {
-  volo.forEach(a => a.ferma(false)); volo = []; if (inVolo) { inVolo = 0; tieniGrande = null; if (stato) aggiornaTabellone(); }
-  if (!R || !L) { setTimeout(quandoGrande, Math.max(0, msMostra)); return; }
-  for (const [c, r] of [[G.cg, false], [G.cgr, true]]) { const x = c.getContext('2d'); x.clearRect(0, 0, 512, 512); X.disegnaPezzo(x, 256, 256, 254, n, r); } G.tg.needsUpdate = G.tgr.needsUpdate = true;
-  inVolo = n; const g = O.grande, scossa = Math.max(0, msMostra - 420);
-  if (scossa > 150) { scuoti(scossa + 150); S.paniere(scossa + 100); }
+// Il numero esce dal paniere coperto, resta in bilico davanti a tutti, poi si gira.
+const T1 = {}, grandeY = () => centroY() - 26, distG = () => ora.d * .4, raggioG = () => Math.min(W * .3, (H - ins.alto - ins.basso) * .33, 190) / .9;
+const posa = (p, q, s) => { const g = O.grande; g.visible = true; g.position.copy(p); g.quaternion.copy(q); g.scale.setScalar(s); };
+const giroQ = new T.Quaternion(), asseY = V(0, 1, 0), mezzo = new T.Quaternion().setFromEuler(new T.Euler(Math.PI / 2, 0, 0));
+function davanti(angolo, scala = 1, dx = 0, dy = 0, rulla = 0) { // angolo: 0 = numero, PI = dorso
+  versoCamera(T1, distG(), dx, grandeY() + dy, raggioG() * scala);
+  T1.q = cam.quaternion.clone().multiply(giroQ.setFromAxisAngle(asseY, angolo)); if (rulla) T1.q.multiply(giroQ.setFromAxisAngle(V(0, 0, 1), rulla));
+  T1.q.multiply(mezzo); return T1;
+}
+let tesa = false;
+function luci(k) { luce.intensity = 3.6 * k; scena.environmentIntensity = .42 * (.35 + .65 * k); }
+function ferma() { volo.forEach(a => a.ferma(false)); volo = []; tieniGrande = null; tesa = false; if (R) { O.grande.visible = false; luci(1); } if (inVolo) { inVolo = 0; if (stato) aggiornaTabellone(); } }
+
+export function prepara(ms, cuore) {
+  ferma(); S.rullo(ms, cuore); if (!R || !L || ms < 900) return;
+  const scossa = ms * .4, tr = 520, su = scossa + tr;
+  scuoti(scossa + 200); S.paniere(scossa);
+  volo.push(muovi(ms - 60, (_, t) => luci(1 - .5 * Math.min(1, t * 2.2)), { curva: t => t }));
   const [bx, bz] = L.paniere; let da = V(bx, 5.2, bz), terra = V(bx + 1.2, .95, bz + 6.2), fine = V(bx + 5.4, .95, bz + 7);
   proiettato.copy(da).project(cam); if (proiettato.y > 1.05 || Math.abs(proiettato.x) > 1.05) { const z = ora.z - ora.d * .36; da = V(ora.x - 3, 9, z); terra = V(ora.x - 2, .95, z + 6); fine = V(ora.x + 2, .95, z + 7); }
-  const P = V(), Q = new T.Quaternion(), T1 = {}, dist = () => ora.d * .4, raggio = () => Math.min(W * .3, (H - ins.alto - ins.basso) * .33, 190) / .9;
-  const posa = (p, q, s) => { g.visible = true; g.position.copy(p); g.quaternion.copy(q); g.scale.setScalar(s); };
-  const rot = new T.Quaternion(), asse = V(0, 1, 0);
-  const tr = Math.min(420, Math.max(60, msMostra)) , ini = Math.max(0, msMostra - tr);
-  volo.push(muovi(tr, (_, t) => {
-    if (t < .45) { const k = t / .45; P.lerpVectors(da, terra, k); P.y += Math.sin(k * Math.PI) * 3.2; Q.setFromEuler(eu.set(Math.PI / 2 * k + k * 5, k * 4, 0)); } else { const k = (t - .45) / .55; P.lerpVectors(terra, fine, k); Q.setFromEuler(eu.set(Math.PI / 2, 0, 0)).multiply(rot.setFromAxisAngle(asse, -k * 4.6)); }
+  const P = V(), Q = new T.Quaternion(), rot = new T.Quaternion(), pA = V(), qA = new T.Quaternion();
+  volo.push(muovi(tr, (_, t) => { // cade mostrando solo il dorso
+    if (t < .45) { const k = t / .45; P.lerpVectors(da, terra, k); P.y += Math.sin(k * Math.PI) * 3.2; Q.setFromEuler(eu.set(-Math.PI / 2 - (1 - k) * 1.2, (1 - k) * 2, 0)); } else { const k = (t - .45) / .55; P.lerpVectors(terra, fine, k); Q.setFromEuler(eu.set(-Math.PI / 2, 0, 0)).multiply(rot.setFromAxisAngle(asseY, k * 4.6)); }
     posa(P, Q, 1);
-  }, { ritardo: ini, curva: t => t }));
-  setTimeout(() => { S.legno(1); S.rotola(); }, ini + tr * .45);
-  const pA = V(), qA = new T.Quaternion();
-  volo.push(muovi(230, t => { if (!pA.lengthSq()) { pA.copy(g.position); qA.copy(g.quaternion); } versoCamera(T1, dist(), 0, centroY() - 26, raggio()); posa(P.lerpVectors(pA, T1.p, t), Q.slerpQuaternions(qA, T1.q, t), 1 + (T1.s - 1) * t); }, { ritardo: msMostra, curva: esci, fine: () => {
-    tieniGrande = () => { versoCamera(T1, dist(), 0, centroY() - 26, raggio()); posa(T1.p, T1.q, T1.s); };
+  }, { ritardo: scossa, curva: t => t, fine: () => S.rotola() }));
+  const t0 = performance.now();
+  volo.push(muovi(360, t => { if (!pA.lengthSq()) { pA.copy(O.grande.position); qA.copy(O.grande.quaternion); } davanti(Math.PI); posa(P.lerpVectors(pA, T1.p, t), Q.slerpQuaternions(qA, T1.q, t), 1 + (T1.s - 1) * t); }, { ritardo: su, curva: esci, fine: () => {
+    tesa = true; tieniGrande = () => { // trema e accenna a girarsi, sempre di più
+      const t = performance.now() - t0, k = Math.min(1, Math.max(0, (t - su - 360) / Math.max(1, ms - su - 360))), a = t / 1000;
+      davanti(Math.PI + Math.sin(a * 2.6) * (.12 + .34 * k), .86 + .14 * k, Math.sin(a * 47) * 2.2 * k * k, Math.cos(a * 41) * 2.2 * k * k, Math.sin(a * 33) * .03 * k); posa(T1.p, T1.q, T1.s);
+    };
   } }));
-  setTimeout(quandoGrande, msMostra);
+  volo.push(muovi(Math.max(0, ms - su) + 900, () => {}, { ritardo: su, curva: t => t })); // tiene viva l'animazione
+}
+export function scopri(n, ms, msTieni, quandoGrande) {
+  if (!R || !L) { setTimeout(() => { S.svela(); quandoGrande(); }, Math.max(0, ms)); return; }
+  for (const [c, r] of [[G.cg, false], [G.cgr, true]]) { const x = c.getContext('2d'); x.clearRect(0, 0, 512, 512); X.disegnaPezzo(x, 256, 256, 254, n, r); } G.tg.needsUpdate = G.tgr.needsUpdate = true;
+  inVolo = n; ms = Math.max(0, ms); const g = O.grande, P = V(), Q = new T.Quaternion(), inizio = Math.max(0, ms - 170); let da = null;
+  volo.push(muovi(380, (_, t) => { // si gira
+    if (!da) { da = tesa ? Math.PI : Math.PI * .9; tieniGrande = null; } const k = esci(t);
+    luci(.5 + .5 * k + .25 * Math.sin(t * Math.PI)); davanti(da * (1 - k), 1 + .16 * Math.sin(t * Math.PI)); posa(T1.p, T1.q, T1.s);
+  }, { ritardo: inizio, curva: t => t, fine: () => { luci(1); tieniGrande = () => { davanti(0); posa(T1.p, T1.q, T1.s); }; } }));
+  setTimeout(() => { if (inVolo === n) { S.svela(); quandoGrande(); } }, ms);
   const pB = V(), qB = new T.Quaternion(), qF = new T.Quaternion(); let sB = 0;
   volo.push(muovi(420, t => {
     if (!sB) { tieniGrande = null; pB.copy(g.position); qB.copy(g.quaternion); sB = g.scale.x; }
     const [x, z] = X.cellaTabellone(n); let a = V(L.tab[0] + x, .5, L.tab[1] + z); if (compatto && vista !== 'tabellone') a = V(ora.x, 6, ora.z - ora.d * .55);
     posa(P.lerpVectors(pB, a, t), Q.slerpQuaternions(qB, qF, t), sB + (1 - sB) * t);
-  }, { ritardo: msMostra + msTieni, fine: () => { g.visible = false; inVolo = 0; if (stato) aggiornaTabellone(); S.legno(.6); } }));
+  }, { ritardo: ms + msTieni, fine: () => { g.visible = false; inVolo = 0; tesa = false; if (stato) aggiornaTabellone(); S.legno(.6); } }));
 }
 
 // ---------- vittoria ----------
 export function vittoria(ev, mioId) {
   if (!R || !L) return;
-  volo.forEach(a => a.ferma(true)); volo = []; O.trofei.clear();
+  ferma(); O.trofei.clear();
   const ord = [...ev.vincitori].sort((a, b) => (b.id === mioId) - (a.id === mioId)), mostra = ord.slice(0, 3), n = mostra.length, prima = vista;
   mostra.forEach((v, i) => {
     const k = v.cartelle[0], g = faiCartella(k.cartella, k.indice, 1000, { evidenzia: new Set(k.numeri) }); g.remove(g.children[1]);
@@ -536,11 +561,12 @@ export function vittoria(ev, mioId) {
     O.trofei.add(g); muovi(520, t => { e = t; }, { ritardo: i * 140, curva: esci }); muovi(380, t => { e = 1 - t; }, { ritardo: ev.durata - 420, fine: () => { O.trofei.remove(g); m.map.dispose(); } });
   });
   if (compatto) { impostaVista('vittoria'); setTimeout(() => { if (vista === 'vittoria') impostaVista(prima === 'vittoria' ? 'cartelle' : prima); }, ev.durata - 300); }
-  const i0 = luce.intensity; muovi(ev.durata, (_, t) => { const k = Math.min(1, t * 10, (1 - t) * 10); luce.intensity = 3.6 * (1 - .38 * k); scena.environmentIntensity = .42 * (1 - .3 * k); }, { curva: t => t });
+  muovi(ev.durata, (_, t) => { const k = Math.min(1, t * 10, (1 - t) * 10); luce.intensity = 3.6 * (1 - .38 * k); scena.environmentIntensity = .42 * (1 - .3 * k); }, { curva: t => t });
   // monete dal piatto a chi ha vinto
   const tutte = ev.vincitori.flatMap(v => spezza(ev.quota).map(m => [m, v.id])).slice(0, 40), vin = ev.vincitori.some(v => v.id === mioId);
   tutte.forEach(([m, id], i) => { const a = id === mioId ? mieMonete().add(V(Math.random() * 6 - 2, 0, Math.random() * 2 - 1)) : postoAltri(id); vola(m, centroPiatto().add(V(Math.random() * 3 - 1.5, .2, Math.random() * 3 - 1.5)), a, { ritardo: 750 + i * 110, durata: 850, alto: 6, giri: 2.5, fine: () => S.moneta(0, id === mioId ? 1.1 : .7) }); });
   S.festa(ev.premio === 'tombola'); setTimeout(() => S.monete(vin ? 14 : 8, 1.4), 900);
 }
-export function pulisci() { O.trofei && O.trofei.clear(); O.chiaveK = undefined; segni.clear(); }
+export function pulisci() { ferma(); O.trofei && O.trofei.clear(); O.chiaveK = undefined; segni.clear(); }
 export function _prova() { return { ora, voglio, W, H, n: R.info.render, anim: anim.size, qualita }; }
+export function _punto(i, r, c) { const p = postoCartelle(O.cartelle.length)[i]; proiettato.set(p.x + (K.mx + (c + .5) * K.cw - K.L / 2) * p.s, .3, p.z + (K.my + (r + .5) * K.ch - K.A / 2) * p.s).project(cam); return [(proiettato.x + 1) / 2 * W, (1 - proiettato.y) / 2 * H]; }

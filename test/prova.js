@@ -30,7 +30,7 @@ function esempi() {
 
 // Stanza simulata senza rete e con tempi a zero: si fanno molti giri in fretta.
 function stanzaVeloce(n) {
-  const s = new Stanza('PROV', () => {}, { scossa: 0, mostra: 0, vittoria: 0, attesaTitolare: 0, unSecondo: 0 });
+  const s = new Stanza('PROV', () => {}, { scossa: 0, scossaLunga: 0, anticipo: 0, mostra: 0, vittoria: 0, attesaTitolare: 0, unSecondo: 0 });
   s.dopo = (_, f) => { f(); return 0; };
   for (let i = 0; i < n; i++) s.entra('G' + i);
   return s;
@@ -61,7 +61,7 @@ function moltiGiri() {
       assert.strictEqual(pagati + s.riporto, s.montepremi, 'i conti non tornano');
       immessi += 500;
       const saldi = s.giocatori.reduce((a, p) => a + p.saldo, 0);
-      assert.strictEqual(saldi + s.riporto, immessi, 'soldi spariti o comparsi');
+      assert.strictEqual(saldi + s.riporto, immessi + s.regali, 'soldi spariti o comparsi');
       assert(s.giocatori.every(p => p.saldo >= 0 && Number.isInteger(p.saldo)));
       pareggi += s.premi.filter(p => p.vincitori.length > 1).length;
       if (s.riporto) riporti++;
@@ -112,6 +112,28 @@ class Finto {
   di(m) { this.ws.send(JSON.stringify(m)); }
   async finche(f, max = 20000) { const t = Date.now(); while (!f(this)) { if (Date.now() - t > max) throw new Error(this.nome + ': attesa troppo lunga ' + f); await dormi(5); } }
 }
+function borsellino() {
+  const { Borse } = require('../gioco/borse');
+  const a = new Borse('chiave'), b = a.apri(); b.saldo = 482;
+  const t = a.tessera(b, 40);
+  const dopo = new Borse('chiave').apri(t); // server riavviato
+  assert.strictEqual(dopo.saldo, 522); assert.strictEqual(dopo.pid, b.pid);
+  assert.strictEqual(new Borse('chiave').apri(t.replace('.522.', '.99999.')).saldo, 500, 'tessera falsificata accettata');
+  assert.strictEqual(new Borse('altra').apri(t).saldo, 500); assert.strictEqual(a.apri(t), b, 'vale il conto del server');
+  const s = stanzaVeloce(0), g = s.entra('Povero', { saldo: 7 }); assert.strictEqual(g.saldo, 500); assert.strictEqual(s.regali, 493);
+  ok('soldi salvati: restano dopo un riavvio, le tessere falsificate non valgono, chi è a zero riparte da 5 €');
+}
+
+function claudeAlTavolo() {
+  const s = stanzaVeloce(1), tit = s.giocatori[0], detti = [];
+  s.invia = (g, m) => { if (m.t === 'chiacchiera') detti.push(m.testo); };
+  s.metteClaude(tit, true); assert(s.bot.cartelle.length >= 2); assert.throws(() => s.metteClaude(s.bot, false), /titolare/);
+  s.avvia(tit); while (s.fase === 'partita') s.estrai(tit);
+  assert(detti.length > 4 && detti.every(x => x && !/[{}]|undefined/.test(x)));
+  s.esci(tit); assert.notStrictEqual(s.titolare, s.bot.id, 'Claude non fa mai il titolare'); assert(s.vuotaDal > 0);
+  ok('Claude al tavolo: compra, gioca, commenta e non diventa mai titolare');
+}
+
 async function partitaVera() {
   const porta = 3999, p = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT: porta, VELOCITA_PROVA: 50 }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise(r => p.stdout.once('data', r));
@@ -154,7 +176,7 @@ async function partitaVera() {
 
 (async () => {
   console.log('Prove della tombola');
-  cartelle(); esempi(); moltiGiri(); pareggioGuidato(); divieti(); await partitaVera();
+  cartelle(); esempi(); moltiGiri(); pareggioGuidato(); divieti(); borsellino(); claudeAlTavolo(); await partitaVera();
   console.log('Tutto a posto.');
   process.exit(0);
 })().catch(e => { console.error('ERRORE', e); process.exit(1); });

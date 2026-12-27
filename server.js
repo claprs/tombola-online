@@ -7,6 +7,7 @@ const zlib = require('zlib');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { Stanza, Errore, TEMPI } = require('./gioco/stanza');
+const { Borse } = require('./gioco/borse');
 
 const PORTA = process.env.PORT || 3000;
 const VELOCITA = Number(process.env.VELOCITA_PROVA) || 1; // solo per le prove automatiche
@@ -49,6 +50,8 @@ const server = http.createServer((req, res) => {
 });
 
 // ---------- stanze ----------
+if (!process.env.SEGRETO) console.warn('Manca la variabile SEGRETO: i soldi salvati valgono solo finché il server resta acceso.');
+const borse = new Borse(process.env.SEGRETO);
 const stanze = new Map();
 const LETTERE = 'BCDFGHLMNPRSTVZ'; // niente vocali: nessuna parola strana e nessuna lettera confusa
 
@@ -59,7 +62,11 @@ function nuovoCodice() {
 }
 
 const manda = (ws, m) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
-const inviaA = (g, m) => manda(g.ws, m);
+const inviaA = (g, m) => {
+  if (!g.ws) return;
+  if (m.t === 'stato' && g.borsa.pid) m.tessera = borse.tessera(g.borsa, m.fase === 'attesa' || m.fase === 'partita' ? g.cartelle.length * 20 : 0);
+  manda(g.ws, m);
+};
 
 function collega(ws, stanza, g) {
   if (g.ws && g.ws !== ws) {
@@ -87,7 +94,7 @@ const azioni = {
     if (ws.stanza) return;
     if (stanze.size >= 500) throw new Errore('Ci sono troppe stanze aperte: riprova tra poco.');
     const s = new Stanza(nuovoCodice(), inviaA, tempi);
-    const g = s.entra(m.nome); // se il nome non va bene la stanza non nasce
+    const g = s.entra(m.nome, borse.apri(m.borsa)); // se il nome non va bene la stanza non nasce
     stanze.set(s.codice, s);
     collega(ws, s, g);
     s.diffondi();
@@ -96,7 +103,11 @@ const azioni = {
     if (ws.stanza) return;
     const s = stanze.get(String(m.codice || '').toUpperCase());
     if (!s) throw new Errore('Non trovo nessuna stanza con questo codice.');
-    const g = s.entra(m.nome);
+    let borsa = borse.apri(m.borsa);
+    const prima = s.giocatori.find(x => x.borsa === borsa);
+    if (prima && !prima.connesso) { collega(ws, s, prima); return s.rientra(prima); } // era già qui: riprende il suo posto
+    if (prima) borsa = borse.nuova();
+    const g = s.entra(m.nome, borsa);
     collega(ws, s, g);
     s.controllaTitolare();
     s.diffondi();
@@ -118,16 +129,36 @@ const inStanza = {
   estrai: (s, g) => s.estrai(g),
   auto: (s, g, m) => s.impostaAuto(g, m.attiva, m.secondi),
   nuovoGiro: (s, g) => s.nuovoGiro(g),
+  claude: (s, g, m) => s.metteClaude(g, m.attiva),
+  voce: (s, g, m) => s.accendiVoce(g, m.attiva),
+  segnale: (s, g, m) => s.segnale(g, m.a, m.dati),
+  parlo: (s, g, m) => { if (g.voce) s.evento({ t: 'parla', id: g.id, v: !!m.v }); },
 };
 
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 2048 });
+// Voce di riserva: se due telefoni non riescono a parlarsi direttamente, l'audio passa da qui (non viene registrato).
+// Messaggio: [quanti destinatari][id a 2 byte ...][audio]
+function giraAudio(ws, d) {
+  const { stanza, giocatore: g } = ws;
+  if (!stanza || !g.voce || --ws.gettoniAudio < 0) return;
+  const n = d[0], inizio = 1 + n * 2;
+  if (n > 20 || d.length <= inizio) return;
+  const pacco = Buffer.concat([Buffer.from([g.id >> 8, g.id & 255]), d.subarray(inizio)]);
+  for (let i = 0; i < n; i++) {
+    const id = d.readUInt16BE(1 + i * 2), x = stanza.giocatori.find(p => p.id === id);
+    if (x && x !== g && x.ws && x.ws.readyState === 1 && x.ws.bufferedAmount < 64000) x.ws.send(pacco);
+  }
+}
+
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 24000 });
 wss.on('connection', ws => {
   ws.vivo = true;
-  ws.gettoni = 40;
+  ws.gettoni = 200;
+  ws.gettoniAudio = 60;
   ws.on('pong', () => { ws.vivo = true; });
   ws.on('error', () => {});
-  ws.on('message', dati => {
+  ws.on('message', (dati, binario) => {
     ws.vivo = true;
+    if (binario) return giraAudio(ws, dati);
     if (--ws.gettoni < 0) return; // troppi messaggi in poco tempo
     let m;
     try { m = JSON.parse(dati); } catch { return; }
@@ -143,7 +174,7 @@ wss.on('connection', ws => {
   ws.on('close', () => { const x = stacca(ws); if (x) x.stanza.scollega(x.giocatore); });
 });
 
-setInterval(() => { for (const ws of wss.clients) ws.gettoni = Math.min(40, ws.gettoni + 10 * VELOCITA); }, 1000);
+setInterval(() => { for (const ws of wss.clients) { ws.gettoni = Math.min(200, ws.gettoni + 25 * VELOCITA); ws.gettoniAudio = Math.min(60, ws.gettoniAudio + 30); } }, 1000);
 setInterval(() => {
   for (const ws of wss.clients) {
     if (!ws.vivo) { ws.terminate(); continue; }
@@ -153,6 +184,7 @@ setInterval(() => {
 }, 10000);
 setInterval(() => {
   for (const [c, s] of stanze) if (s.vuotaDal && Date.now() - s.vuotaDal > 60 * 60000) { s.chiudi(); stanze.delete(c); }
+  borse.pulisci(new Set([...stanze.values()].flatMap(s => s.giocatori.map(g => g.borsa))));
 }, 60000);
 
 server.listen(PORTA, () => console.log(`Tombola pronta su http://localhost:${PORTA}`));

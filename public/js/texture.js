@@ -170,6 +170,12 @@ export function disegnaPezzo(x, cx, cy, r, n, rilievo) {
   if (n === 6 || n === 9 || n === 66 || n === 89 || n === 68 || n === 86 || n === 90) x.fillRect(cx - r * .3, cy + r * .54, r * .6, r * .07); // tratto per non confondere 6 e 9
   x.restore();
 }
+export function disegnaDietro(x, cx, cy, r) { // il dorso del pezzetto, prima che si scopra
+  const q = caso(5); x.fillStyle = '#d9ab6c'; x.fillRect(cx - r, cy - r, 2 * r, 2 * r); x.lineWidth = r * .022;
+  for (let i = 0; i < 50; i++) { x.strokeStyle = `rgba(110,64,22,${.12 + q() * .26})`; x.beginPath(); x.ellipse(cx + r * .5, cy - r * 1.6, r * (.2 + i * .13), r * (.3 + i * .12), -.2, 0, TAU); x.stroke(); }
+  x.strokeStyle = '#7d0a10'; x.lineWidth = r * .065; x.beginPath(); x.arc(cx, cy, r * .84, 0, TAU); x.stroke();
+  x.font = `900 ${r * 1.3}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = 'rgba(255,238,200,.85)'; x.fillText('?', cx + r * .028, cy + r * .08); x.fillStyle = '#7d0a10'; x.fillText('?', cx, cy + r * .05);
+}
 export function atlantePezzi(lato, rilievo) { // 10 x 9 facce
   const c = tela(lato * 10, lato * 9), x = c.getContext('2d');
   x.fillStyle = rilievo ? '#b4b4b4' : '#dcb47c'; x.fillRect(0, 0, c.width, c.height);

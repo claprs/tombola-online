@@ -24,16 +24,20 @@ Poi apri http://localhost:3000. Le prove automatiche si lanciano con `npm test`.
 1. Vai su render.com e accedi con **GitHub**.
 2. Premi **New > Web Service** e scegli `tombola-online`.
 3. Controlla: Language **Node**, Build Command `npm install`, Start Command `npm start`, Instance Type **Free**.
-4. Premi **Deploy Web Service** e aspetta la scritta **Live**.
-5. In alto trovi il link (tipo `https://tombola-online.onrender.com`): è il gioco.
+4. In **Environment Variables** scrivi `SEGRETO` come nome e premi **Generate** per il valore: serve a tenere salvati i soldi dei giocatori. Non cambiarlo dopo.
+5. Premi **Deploy Web Service** e aspetta la scritta **Live**.
+6. In alto trovi il link (tipo `https://tombola-online.onrender.com`): è il gioco.
 
 ## Da sapere
 - Con il piano gratuito il server si addormenta dopo circa 15 minuti senza nessuno collegato: la prima apertura può richiedere circa un minuto.
-- Le stanze stanno nella memoria del server: se si addormenta o lo aggiorni, le stanze aperte si perdono e se ne crea una nuova.
+- Le stanze stanno nella memoria del server: se si addormenta o lo aggiorni, le stanze aperte si perdono e se ne crea una nuova. I soldi invece restano: sono salvati sul dispositivo di ogni giocatore, con lo stesso nome e lo stesso browser.
+- Chat a voce: l'audio va dritto da un dispositivo all'altro; se la rete non lo permette passa dal server. Non viene registrato.
 
 ## File
 - `server.js`: pagina web e collegamenti
 - `gioco/regole.js`: cartelle, premi, conti in centesimi
 - `gioco/stanza.js`: stanze, turni, estrazioni, pagamenti
+- `gioco/borse.js`: soldi salvati e firmati
+- `gioco/claude.js`: battute del giocatore automatico
 - `public/`: tavolo 3D, suoni, schermate
 - `test/prova.js`: prove automatiche

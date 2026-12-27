@@ -1,6 +1,9 @@
 // Suoni creati al momento: legno, paniere, monete, campanelle. Nessun file audio.
 let ctx, uscita, riverbero, attivi = true, bianco;
 export function impostaSuoni(v) { attivi = v; }
+export const contesto = () => { sblocca(); return ctx; };
+export function abbassa(v) { if (ctx) uscita.gain.setTargetAtTime(v ? .3 : .9, ctx.currentTime, .15); sottovoce = v; } // quando qualcuno parla
+let sottovoce = false;
 export function sblocca() {
   if (!ctx) {
     const A = window.AudioContext || window.webkitAudioContext;
@@ -49,6 +52,21 @@ export function festa(grande) {
   note.forEach((f, i) => { for (const [k, g] of [[1, .1], [2.76, .035], [5.4, .014]]) tono(f * 2 * k, g, t + i * .11, 1.5 / Math.sqrt(k)); });
 }
 
+// ---------- suspense ----------
+let tensione = null;
+export function basta() { if (tensione && ctx) { tensione.gain.cancelScheduledValues(ctx.currentTime); tensione.gain.setTargetAtTime(0, ctx.currentTime, .03); tensione = null; } }
+export function rullo(ms, cuore) { // rullo di tamburo che cresce, con il battito se manca un numero solo
+  basta(); if (!pronto()) return;
+  const t = ctx.currentTime, d = ms / 1000, g = tensione = ctx.createGain(); g.gain.value = 1; g.connect(uscita); g.connect(riverbero);
+  const colpo = (q, f, v, dur) => { const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), e = ctx.createGain(); s.buffer = bianco; b.type = 'lowpass'; b.frequency.value = f; e.gain.setValueAtTime(v, q); e.gain.exponentialRampToValueAtTime(.0001, q + dur); s.connect(b); b.connect(e); e.connect(g); s.start(q, Math.random() * .8, dur); };
+  for (let q = 0; q < d - .05; q += .043 + Math.random() * .008) { const k = q / d; colpo(t + q, 500 + 900 * k, .05 + .34 * k * k, .07); }
+  if (cuore) for (let q = 0; q < d - .3; q += .78 - .3 * q / d) for (const [r, v] of [[0, .55], [.17, .38]]) { const o = ctx.createOscillator(), e = ctx.createGain(); o.frequency.setValueAtTime(92, t + q + r); o.frequency.exponentialRampToValueAtTime(42, t + q + r + .12); e.gain.setValueAtTime(v, t + q + r); e.gain.exponentialRampToValueAtTime(.0001, t + q + r + .2); o.connect(e); e.connect(g); o.start(t + q + r); o.stop(t + q + r + .22); }
+}
+export function svela() { // colpo di piatti quando il numero si scopre
+  basta(); if (!pronto()) return; const t = ctx.currentTime;
+  soffio(7000, .5, .5, t, .9, 'highpass'); soffio(3500, .7, .25, t, .35); tono(110, .4, t, .3); tono(880, .07, t, .7); tono(1320, .05, t + .03, .7);
+}
+
 // ---------- voce italiana ----------
 let voceAttiva = true, sbloccata = false;
 export function impostaVoce(v) { voceAttiva = v; if (!v && window.speechSynthesis) speechSynthesis.cancel(); }
@@ -59,7 +77,12 @@ export function parla(testo) {
   if (!voceAttiva || voceMancante()) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(testo), v = italiane();
-  u.lang = 'it-IT'; u.rate = 1; u.voice = v.find(x => /natural|google|premium|enhanced/i.test(x.name)) || v[0] || null;
+  u.lang = 'it-IT'; u.rate = 1; u.volume = sottovoce ? .55 : 1; u.voice = v.find(x => /natural|google|premium|enhanced/i.test(x.name)) || v[0] || null;
   speechSynthesis.speak(u);
+}
+export function parlaClaude(testo) { // Claude ha un'altra voce e aspetta il suo turno
+  if (!voceAttiva || voceMancante()) return;
+  const u = new SpeechSynthesisUtterance(testo), v = italiane(), sua = v.find(x => /cosimo|diego|luca|giorgio|male|uomo/i.test(x.name)) || v[1] || v[0];
+  u.lang = 'it-IT'; u.pitch = v.length > 1 ? .95 : .7; u.rate = 1.08; u.volume = sottovoce ? .5 : 1; u.voice = sua || null; speechSynthesis.speak(u);
 }
 if (window.speechSynthesis) speechSynthesis.getVoices();

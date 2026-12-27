@@ -1,9 +1,12 @@
 'use strict';
 const { randomInt, randomBytes } = require('crypto');
 const R = require('./regole');
+const { frase } = require('./claude');
 
 const TEMPI = {
-  scossa: 1000,       // dal comando a quando il numero si vede
+  scossa: 3600,       // suspense: dal comando a quando il numero si scopre
+  scossaLunga: 5600,  // di più, se a qualcuno manca un numero per un premio grosso
+  anticipo: 700,      // il numero parte dal server solo poco prima di scoprirsi
   mostra: 2200,       // il numero resta grande al centro
   vittoria: 5000,     // durata della schermata di vittoria
   attesaTitolare: 12000, // dopo quanto il ruolo passa se il titolare si scollega
@@ -28,6 +31,7 @@ class Stanza {
     this.timer = new Set();
     this.auto = { attiva: false, secondi: 5 };
     this.timerAuto = null;
+    this.regali = 0;
     this.preparaGiro();
   }
 
@@ -46,7 +50,7 @@ class Stanza {
     this.giro++;
     this.fase = 'attesa';
     this.giocatori = this.giocatori.filter(g => !g.uscito);
-    for (const g of this.giocatori) { g.cartelle = []; g.vinto = 0; }
+    for (const g of this.giocatori) { g.cartelle = []; g.vinto = 0; this.rifornisci(g); }
     this.montepremi = R.BASE_BANCO + this.riporto;
     this.riportoIniziale = this.riporto;
     this.riporto = 0;
@@ -58,6 +62,15 @@ class Stanza {
     this.inCorso = false;
     this.fermaAuto();
     this.calcolaPremi();
+    this.botCompra();
+  }
+
+  // chi non può più comprare neanche una cartella riparte da 5,00 €
+  rifornisci(g) {
+    if (g.saldo >= R.COSTO_CARTELLA) return;
+    this.regali += R.SALDO_INIZIALE - g.saldo;
+    g.saldo = R.SALDO_INIZIALE;
+    g.regalo = true;
   }
 
   calcolaPremi() {
@@ -66,7 +79,7 @@ class Stanza {
   }
 
   // ---------- giocatori ----------
-  entra(nome) {
+  entra(nome, borsa = { saldo: R.SALDO_INIZIALE }) {
     nome = String(nome || '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14);
     if (!nome) throw new Errore('Scrivi il tuo nome.');
     if (this.giocatori.length >= R.MAX_GIOCATORI) throw new Errore('La stanza è piena: ci sono già 20 giocatori.');
@@ -75,8 +88,11 @@ class Stanza {
     }
     const g = {
       id: this.prossimoId++, token: randomBytes(16).toString('hex'), nome,
-      saldo: R.SALDO_INIZIALE, cartelle: [], vinto: 0, connesso: true, scollegatoDal: 0, uscito: false,
+      borsa, cartelle: [], vinto: 0, connesso: true, scollegatoDal: 0, uscito: false, voce: false, bot: false, sid: 1,
+      get saldo() { return this.borsa.saldo; },
+      set saldo(v) { this.borsa.saldo = v; },
     };
+    this.rifornisci(g);
     this.giocatori.push(g);
     if (!this.titolare) this.titolare = g.id;
     this.vuotaDal = 0;
@@ -97,6 +113,8 @@ class Stanza {
     }
     g.uscito = false;
     g.connesso = true;
+    g.voce = false;
+    g.sid++;
     g.scollegatoDal = 0;
     this.vuotaDal = 0;
     this.controllaTitolare();
@@ -107,6 +125,7 @@ class Stanza {
   scollega(g) {
     if (!g.connesso) return;
     g.connesso = false;
+    g.voce = false;
     g.scollegatoDal = Date.now();
     this.dopo(this.tempi.attesaTitolare + 50, () => { if (this.controllaTitolare()) this.diffondi(); });
     this.seVuota();
@@ -115,6 +134,7 @@ class Stanza {
 
   esci(g) {
     g.connesso = false;
+    g.voce = false;
     g.scollegatoDal = 1;
     if (this.fase === 'attesa' && g.cartelle.length) {
       // prima dell'inizio le cartelle si restituiscono: i conti restano esatti
@@ -133,7 +153,7 @@ class Stanza {
   }
 
   seVuota() {
-    if (!this.giocatori.some(x => x.connesso)) {
+    if (!this.giocatori.some(x => x.connesso && !x.bot)) {
       this.vuotaDal = Date.now();
       this.fermaAuto();
     }
@@ -142,7 +162,7 @@ class Stanza {
   controllaTitolare() {
     const t = this.giocatori.find(g => g.id === this.titolare);
     if (t && !t.uscito && (t.connesso || Date.now() - t.scollegatoDal < this.tempi.attesaTitolare)) return false;
-    const nuovo = this.giocatori.find(g => g.connesso && !g.uscito);
+    const nuovo = this.giocatori.find(g => g.connesso && !g.uscito && !g.bot);
     if (!nuovo) return false;
     this.titolare = nuovo.id;
     this.evento({ t: 'titolare', id: nuovo.id, nome: nuovo.nome });
@@ -178,7 +198,9 @@ class Stanza {
     if (!this.vendute()) throw new Errore('Prima bisogna comprare almeno una cartella.');
     this.fase = 'partita';
     this.urna = R.mescola(Array.from({ length: 90 }, (_, i) => i + 1));
+    this.senzaPremi = 0;
     this.evento({ t: 'inizio' });
+    this.botDice('inizio', {}, 600);
     this.diffondi();
   }
 
@@ -193,15 +215,30 @@ class Stanza {
     const ora = Date.now();
     const usciti = new Set([...this.estratti, n]);
     const vincite = this.cercaVincite(usciti);
-    this.sbloccoAlle = ora + this.tempi.scossa + this.tempi.mostra - 200 + (vincite.length ? this.tempi.vittoria + 200 : 0);
-    this.evento({ t: 'estrazione', n, mostraAlle: ora + this.tempi.scossa, ora });
-    this.dopo(this.tempi.scossa, () => {
+    // dalla quaterna in poi tutti sanno a chi manca un numero solo
+    const attesi = this.premioCorrente >= 2 ? this.quasi() : [];
+    const durata = attesi.length ? this.tempi.scossaLunga : this.tempi.scossa, mostraAlle = ora + durata;
+    this.sbloccoAlle = mostraAlle + this.tempi.mostra - 200 + (vincite.length ? this.tempi.vittoria + 200 : 0);
+    this.evento({ t: 'preparazione', mostraAlle, durata, premio: this.premi[this.premioCorrente].nome, attesi: attesi.map(g => ({ id: g.id, nome: g.nome })) });
+    if (attesi.length && !randomInt(3)) {
+      const io = attesi.find(g => g.bot);
+      if (io) this.botDice('manca'); else this.botDice('attenti', { nome: attesi[0].nome });
+    }
+    this.dopo(durata - this.tempi.anticipo, () => this.evento({ t: 'estrazione', n, mostraAlle }));
+    this.dopo(durata, () => {
       this.estratti.push(n);
+      if (vincite.length) this.senzaPremi = 0;
+      else if (++this.senzaPremi % 6 === 0) this.botDice('chiacchiere', {}, this.tempi.mostra);
       if (!vincite.length) this.inCorso = false;
       this.diffondi();
       this.programmaAuto();
     });
-    if (vincite.length) this.dopo(this.tempi.scossa + this.tempi.mostra, () => this.paga(vincite));
+    if (vincite.length) this.dopo(durata + this.tempi.mostra, () => this.paga(vincite));
+  }
+
+  quasi() { // giocatori a cui manca un solo numero per il premio in palio
+    const u = new Set(this.estratti), serve = R.PREMI[this.premioCorrente].quanti, presi = a => a.filter(n => u.has(n)).length;
+    return this.giocatori.filter(g => g.cartelle.some(k => serve === 15 ? presi(k.flat()) === 14 : k.some(r => presi(r) === serve - 1)));
   }
 
   cercaVincite(usciti) {
@@ -235,9 +272,12 @@ class Stanza {
       t: 'vittoria', premio: premio.nome, quota, durata: this.tempi.vittoria,
       vincitori: vincite.map(v => ({ id: v.g.id, nome: v.g.nome, cartelle: v.cartelle })),
     });
+    const bot = vincite.find(v => v.g.bot);
+    if (vincite.length > 1) this.botDice('insieme', {}, 2600);
+    else this.botDice(bot ? 'vinco' : 'vince', { nome: vincite[0].g.nome, premio: premio.nome }, 2600);
     if (tombola) {
       this.fase = 'finale';
-      this.dopo(this.tempi.vittoria, () => { this.fase = 'fine'; this.diffondi(); });
+      this.dopo(this.tempi.vittoria, () => { this.fase = 'fine'; this.diffondi(); this.botDice('fine', {}, 1200); });
     }
     this.diffondi();
   }
@@ -269,13 +309,59 @@ class Stanza {
     clearTimeout(this.timerAuto);
     this.timer.delete(this.timerAuto);
     if (!this.auto.attiva || this.fase !== 'partita') return;
-    const attesa = subito ? 300 : this.auto.secondi * this.tempi.unSecondo - this.tempi.scossa;
+    // i secondi sono la pausa da quando il numero si scopre alla scossa successiva
+    const attesa = subito ? 300 : this.auto.secondi * this.tempi.unSecondo;
     const quando = Math.max(attesa, this.sbloccoAlle - Date.now() + 10);
     this.timerAuto = this.dopo(quando, () => {
       if (!this.auto.attiva || this.fase !== 'partita') return;
       if (this.inCorso || Date.now() < this.sbloccoAlle) return this.programmaAuto(true);
       this.estrai(null);
     });
+  }
+
+  // ---------- Claude, il giocatore automatico ----------
+  get bot() { return this.giocatori.find(g => g.bot); }
+
+  metteClaude(g, attiva) {
+    this.soloTitolare(g);
+    if (this.fase !== 'attesa') throw new Errore('Claude si siede o si alza solo prima dell\'inizio.');
+    if (attiva && !this.bot) {
+      const b = this.entra('Claude');
+      b.bot = true;
+      this.botDice('arrivo', {}, 500);
+      this.botCompra();
+    } else if (!attiva && this.bot) return this.esci(this.bot);
+    this.diffondi();
+  }
+
+  botCompra() {
+    const b = this.bot, giro = this.giro;
+    if (!b) return;
+    const quante = 2 + randomInt(3);
+    for (let i = 0; i < quante; i++) {
+      this.dopo((1200 + i * 700) * this.tempi.unSecondo / 1000, () => {
+        if (this.fase === 'attesa' && this.giro === giro && this.bot === b && b.saldo >= R.COSTO_CARTELLA && b.cartelle.length < quante) this.compra(b);
+      });
+    }
+  }
+
+  botDice(tipo, dati, ritardo = 0) {
+    const b = this.bot;
+    if (b) this.dopo(ritardo * this.tempi.unSecondo / 1000, () => { if (this.bot === b) this.evento({ t: 'chiacchiera', id: b.id, nome: b.nome, testo: frase(tipo, dati) }); });
+  }
+
+  // ---------- chat a voce ----------
+  accendiVoce(g, attiva) {
+    if (attiva && !g.voce && this.giocatori.filter(x => x.voce).length >= 8) throw new Errore('Ci sono già 8 microfoni accesi: aspetta che qualcuno lo spenga.');
+    if (g.voce === !!attiva) return;
+    g.voce = !!attiva;
+    this.evento({ t: 'microfono', id: g.id, nome: g.nome, attiva: g.voce });
+    this.diffondi();
+  }
+
+  segnale(g, a, dati) {
+    const x = this.giocatori.find(p => p.id === a);
+    if (x && x !== g && x.connesso) this.invia(x, { t: 'segnale', da: g.id, dati });
   }
 
   // ---------- messaggi ----------
@@ -286,7 +372,7 @@ class Stanza {
       t: 'stato', codice: this.codice, fase: this.fase, giro: this.giro, titolare: this.titolare,
       io: { id: g.id, nome: g.nome, saldo: g.saldo, cartelle: g.cartelle },
       giocatori: this.giocatori.map(x => ({
-        id: x.id, nome: x.nome, saldo: x.saldo, cartelle: x.cartelle.length, connesso: x.connesso, vinto: x.vinto,
+        id: x.id, nome: x.nome, saldo: x.saldo, cartelle: x.cartelle.length, connesso: x.connesso, vinto: x.vinto, voce: x.voce, bot: x.bot, sid: x.sid,
       })),
       montepremi: this.montepremi, nelPiatto: this.montepremi - this.pagato,
       riporto: this.riporto, premi: this.premi, premioCorrente: this.premioCorrente,
@@ -294,7 +380,13 @@ class Stanza {
     };
   }
 
-  diffondi() { for (const g of this.giocatori) if (g.connesso) this.invia(g, this.statoPer(g)); }
+  diffondi() {
+    for (const g of this.giocatori) {
+      if (!g.connesso) continue;
+      this.invia(g, this.statoPer(g));
+      if (g.regalo) { g.regalo = false; this.invia(g, { t: 'regalo' }); }
+    }
+  }
 }
 
 module.exports = { Stanza, Errore, TEMPI };

@@ -25,24 +25,30 @@
   <div id="striscia">
     <div id="ultimi" aria-label="Ultimi cinque numeri estratti"></div>
     <div id="icone">
-      <button id="bVoce" class="tondo" aria-label="Voce accesa" title="Voce"></button>
+      <button id="bMic" class="tondo" aria-label="Accendi il microfono" title="Parla con gli altri"></button>
       <button id="bGuida" class="tondo" aria-label="Come si gioca" title="Come si gioca">?</button>
-      <button id="bEsci" class="tondo" aria-label="Esci dalla stanza" title="Esci"></button>
+      <button id="bMenu" class="tondo" aria-label="Impostazioni" title="Impostazioni"></button>
     </div>
   </div>
 </header>
 
+<p id="parlano" class="cartone" hidden></p>
+<div id="fumetto" class="foglio" hidden><b></b><span></span></div>
 <div id="didascalia" aria-hidden="true"><b></b><span></span></div>
 <div id="vittoria" aria-hidden="true"><b></b><span></span></div>
 
 <footer id="basso">
+  <div id="scelte" class="riga">
+    <div class="doppio modo" role="group" aria-label="Come si coprono i numeri"><button data-m="auto">Numeri automatici</button><button data-m="tocco">Li tocco io</button></div>
+    <button id="bClaude" class="legno piccolo">+ Claude</button>
+  </div>
   <div id="attesa" class="riga">
     <button id="bInvita" class="cartone stanza"><span>Stanza</span><b id="codice">----</b><i>Invita</i></button>
     <button id="bCompra" class="legno"><canvas id="monetina" width="96" height="96"></canvas><span><b>Compra una cartella</b><small id="quante">0,20 € · ne hai 0/6</small></span></button>
     <button id="bAvvia" class="lacca">Inizia la partita</button>
   </div>
   <div id="partita" class="riga">
-    <div id="auto" class="cartone"><span>Estrai da solo ogni</span><button data-s="3">3 s</button><button data-s="5">5 s</button><button data-s="8">8 s</button></div>
+    <div id="auto" class="cartone"><span>Da solo, pausa di</span><button data-s="3">3 s</button><button data-s="5">5 s</button><button data-s="8">8 s</button></div>
     <button id="bEstrai" class="lacca">Estrai</button>
     <p id="chiTitolare" class="cartone"></p>
   </div>
@@ -61,7 +67,7 @@
     <div id="zonaCrea"><button type="button" id="bCrea" class="lacca">Crea una stanza</button><p class="oppure"><span>oppure entra in una stanza</span></p></div>
     <label for="cod">Codice di 4 lettere</label>
     <div class="coppia"><input id="cod" maxlength="4" autocapitalize="characters" spellcheck="false" placeholder="ABCD"><button type="submit" id="bEntra" class="legno">Entra</button></div>
-    <p class="nota">Si gioca con soldi finti: 5,00 € a testa per cominciare.</p>
+    <p class="nota" id="tasca">Soldi finti, solo per gioco: si parte con 5,00 € e restano salvati su questo dispositivo.</p>
   </form>
 </main>
 
@@ -70,6 +76,14 @@
 </section>
 
 <dialog id="dGiocatori" class="foglio"><h2>Giocatori</h2><ul id="elenco"></ul><form method="dialog"><button class="legno">Chiudi</button></form></dialog>
+<dialog id="dMenu" class="foglio"><h2>Impostazioni</h2>
+  <div class="voci">
+    <div><span>Numeri sulle cartelle</span><div class="doppio modo"><button data-m="auto">Da solo</button><button data-m="tocco">Tocco io</button></div></div>
+    <div><span>Voce che legge</span><div class="doppio" id="mVoce"><button data-v="si">Accesa</button><button data-v="no">Spenta</button></div></div>
+    <div><span>Suoni</span><div class="doppio" id="mSuoni"><button data-v="si">Accesi</button><button data-v="no">Spenti</button></div></div>
+    <div id="mClaude"><span>Claude al tavolo</span><div class="doppio"><button data-v="si">Gioca</button><button data-v="no">No</button></div></div>
+  </div>
+  <form method="dialog" class="coppia"><button class="lacca" value="esci">Esci dalla stanza</button><button class="legno" value="">Chiudi</button></form></dialog>
 <dialog id="dEsci" class="foglio"><h2>Vuoi uscire?</h2><p id="esciTesto" class="sotto"></p><form method="dialog" class="coppia"><button class="legno">Resta</button><button class="lacca" value="si">Esci</button></form></dialog>
 <dialog id="dDentro" class="foglio"><h2>Sei già in questa stanza</h2><p id="dentroTesto" class="sotto"></p><form method="dialog"><button class="lacca" value="si">Continua qui</button><button class="legno" value="no">Entra con un altro nome</button></form></dialog>
 <dialog id="dGuida" class="foglio guida"><canvas id="disegno" width="640" height="400"></canvas><h2></h2><p class="sotto"></p><div id="punti"></div><div class="coppia"><button class="legno" id="gInd">Indietro</button><button class="lacca" id="gAv">Avanti</button></div></dialog>

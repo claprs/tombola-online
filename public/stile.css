@@ -134,3 +134,19 @@ body.basso-schermo #vittoria b{font-size:min(12vw,17vh)}body.basso-schermo #vitt
 body.basso-schermo #striscia{display:contents}body.basso-schermo #frase{flex:1 1 0;min-height:40px}body.basso-schermo #icone{order:1;margin:0;pointer-events:auto}
 body.basso-schermo #conti{order:2;flex:1 1 70%;min-width:0;pointer-events:none}body.basso-schermo #ultimi{order:3}
 body.basso-schermo #bAvvia{font-size:16px}body.basso-schermo.festeggia #basso{visibility:hidden}
+
+/* microfono, scelte, impostazioni, fumetto di Claude */
+.tondo.acceso{color:#fff3d0;background-color:#1f7a45;text-shadow:none}
+.doppio{display:flex;gap:4px;padding:4px;border-radius:9px;background:rgba(38,18,8,.82);pointer-events:auto}
+.doppio button{min-height:40px;padding:3px 13px;border-radius:6px;font-weight:700;font-size:15px;color:#f7e6c4;white-space:nowrap}
+.doppio button[aria-pressed=true]{background:#efe1c2 var(--carta);color:var(--inchiostro);font-weight:900}
+.legno.piccolo{min-height:46px;padding:5px 14px 8px;font-size:16px}
+body:not([data-schermata=attesa]) #scelte,body.basso-schermo #scelte{display:none!important}
+.voci>div{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1.5px solid rgba(110,75,40,.3);font-weight:700}
+.voci>div>span{flex:1;line-height:1.15}.voci .doppio button{padding:3px 10px}
+#dMenu .lacca,#dMenu form .legno{font-size:17px;padding-left:8px;padding-right:8px}
+#parlano{position:fixed;left:10px;z-index:3;padding:5px 12px 6px;font-weight:900;font-size:15px;border-left:7px solid #1f7a45}
+#fumetto{position:fixed;left:50%;transform:translateX(-50%);z-index:3;width:max-content;max-width:min(92vw,430px);padding:9px 16px 11px;font-size:18px;font-weight:700;line-height:1.2;border-radius:12px;animation:arriva .3s;transform-origin:bottom;pointer-events:none}
+#fumetto{animation:none}#fumetto b{color:var(--rosso);font-weight:900;margin-right:8px}
+@media (max-width:480px){.doppio button{padding:3px 9px;font-size:14px}.legno.piccolo{padding-left:9px;padding-right:9px;font-size:15px}}
+@media (max-width:360px){.voci .doppio button{padding:3px 7px;font-size:13.5px}}
