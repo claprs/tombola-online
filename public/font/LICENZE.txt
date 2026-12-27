@@ -1,0 +1,4 @@
+Besley (c) 2020 The Besley Project Authors - SIL Open Font License 1.1
+Caveat (c) 2014 The Caveat Project Authors - SIL Open Font License 1.1
+Testo della licenza: https://openfontlicense.org
+three.js (cartella vendor) (c) three.js authors - licenza MIT

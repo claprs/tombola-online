@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#2a140a">
+<title>Tombola in famiglia</title>
+<meta name="description" content="La tombola di Natale da giocare insieme, da telefono e PC. Soldi finti, solo per gioco.">
+<meta property="og:title" content="Tombola in famiglia">
+<meta property="og:description" content="Entra nella stanza e gioca con noi. Soldi finti, solo per gioco.">
+<link rel="icon" href="icona.svg" type="image/svg+xml">
+<link rel="preload" href="font/besley-900.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="stile.css">
+</head>
+<body data-schermata="inizio">
+<canvas id="scena" aria-hidden="true"></canvas>
+
+<header id="alto">
+  <p id="frase" class="cartone" role="status" aria-live="polite">Preparo il tavolo…</p>
+  <div id="conti">
+    <div class="targa"><span>I miei soldi</span><b id="mieiSoldi">5,00 €</b></div>
+    <div class="targa"><span>Montepremi</span><b id="montepremi">5,00 €</b></div>
+    <div class="targa palio"><span id="palioNome">In palio</span><b id="palioValore">–</b></div>
+  </div>
+  <div id="striscia">
+    <div id="ultimi" aria-label="Ultimi cinque numeri estratti"></div>
+    <div id="icone">
+      <button id="bVoce" class="tondo" aria-label="Voce accesa" title="Voce"></button>
+      <button id="bGuida" class="tondo" aria-label="Come si gioca" title="Come si gioca">?</button>
+      <button id="bEsci" class="tondo" aria-label="Esci dalla stanza" title="Esci"></button>
+    </div>
+  </div>
+</header>
+
+<div id="didascalia" aria-hidden="true"><b></b><span></span></div>
+<div id="vittoria" aria-hidden="true"><b></b><span></span></div>
+
+<footer id="basso">
+  <div id="attesa" class="riga">
+    <button id="bInvita" class="cartone stanza"><span>Stanza</span><b id="codice">----</b><i>Invita</i></button>
+    <button id="bCompra" class="legno"><canvas id="monetina" width="96" height="96"></canvas><span><b>Compra una cartella</b><small id="quante">0,20 € · ne hai 0/6</small></span></button>
+    <button id="bAvvia" class="lacca">Inizia la partita</button>
+  </div>
+  <div id="partita" class="riga">
+    <div id="auto" class="cartone"><span>Estrai da solo ogni</span><button data-s="3">3 s</button><button data-s="5">5 s</button><button data-s="8">8 s</button></div>
+    <button id="bEstrai" class="lacca">Estrai</button>
+    <p id="chiTitolare" class="cartone"></p>
+  </div>
+  <nav id="viste" aria-label="Cosa guardare">
+    <button data-v="cartelle" aria-pressed="true">Cartelle</button><button data-v="tabellone">Tabellone</button><button data-v="premi">Premi</button><button data-v="giocatori">Giocatori</button>
+  </nav>
+</footer>
+
+<main id="inizio" class="velo">
+  <form class="foglio" id="modulo" autocomplete="off">
+    <h1>Tombola</h1>
+    <p class="sotto">La tombola di Natale, tutti allo stesso tavolo</p>
+    <p id="avviso" class="avviso" role="alert" hidden></p>
+    <label for="nome">Il tuo nome</label>
+    <input id="nome" maxlength="14" placeholder="Per esempio Maria" enterkeyhint="done">
+    <div id="zonaCrea"><button type="button" id="bCrea" class="lacca">Crea una stanza</button><p class="oppure"><span>oppure entra in una stanza</span></p></div>
+    <label for="cod">Codice di 4 lettere</label>
+    <div class="coppia"><input id="cod" maxlength="4" autocapitalize="characters" spellcheck="false" placeholder="ABCD"><button type="submit" id="bEntra" class="legno">Entra</button></div>
+    <p class="nota">Si gioca con soldi finti: 5,00 € a testa per cominciare.</p>
+  </form>
+</main>
+
+<section id="fine" class="velo" hidden>
+  <div class="foglio"><h2>Fine del giro</h2><p id="fineTesto" class="sotto"></p><ol id="classifica"></ol><button id="bNuovo" class="lacca">Nuovo giro</button><p id="fineAttesa" class="nota"></p></div>
+</section>
+
+<dialog id="dGiocatori" class="foglio"><h2>Giocatori</h2><ul id="elenco"></ul><form method="dialog"><button class="legno">Chiudi</button></form></dialog>
+<dialog id="dEsci" class="foglio"><h2>Vuoi uscire?</h2><p id="esciTesto" class="sotto"></p><form method="dialog" class="coppia"><button class="legno">Resta</button><button class="lacca" value="si">Esci</button></form></dialog>
+<dialog id="dDentro" class="foglio"><h2>Sei già in questa stanza</h2><p id="dentroTesto" class="sotto"></p><form method="dialog"><button class="lacca" value="si">Continua qui</button><button class="legno" value="no">Entra con un altro nome</button></form></dialog>
+<dialog id="dGuida" class="foglio guida"><canvas id="disegno" width="640" height="400"></canvas><h2></h2><p class="sotto"></p><div id="punti"></div><div class="coppia"><button class="legno" id="gInd">Indietro</button><button class="lacca" id="gAv">Avanti</button></div></dialog>
+<noscript>Per giocare serve JavaScript attivo.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
