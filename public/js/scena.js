@@ -46,6 +46,7 @@ function giro(t) {
 }
 function misura(ms) { // se il dispositivo è lento si tolgono ombre ed effetti, un gradino alla volta
   if (bloccata || qualita === 0) return;
+  if (ms > 250) return; // finestra coperta o ferma: non è lentezza del dispositivo
   misure.push(ms);
   if (misure.length < 24) return;
   const m = misure.sort((a, b) => a - b)[12]; misure.length = 0;
@@ -262,7 +263,7 @@ export function avviaScena(canvas, alTocco) {
 function foglioMesh(l, a, seme) {
   const g = new T.Group(); g.userData = { l, a, chiave: '' };
   const geo = new T.PlaneGeometry(l, a, 10, 10).rotateX(-Math.PI / 2), p = geo.attributes.position; // carta un po' arricciata
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i) / l * 2, z = p.getZ(i) / a * 2; p.setY(i, .05 + .28 * Math.max(0, x * z * (seme % 2 ? 1 : -1)) ** 3 + .1 * (x * x) ** 4); }
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i) / l * 2, z = p.getZ(i) / a * 2; p.setY(i, .2 + .28 * Math.max(0, x * z * (seme % 2 ? 1 : -1)) ** 3 + .1 * (x * x) ** 4); }
   geo.computeVertexNormals();
   const m = mesh(geo, std({ roughness: .95, side: T.DoubleSide })); g.add(m, ombraSotto(l * 1.12, a * 1.12)); g.userData.m = m; g.rotation.y = seme % 2 ? .02 : -.03; return g;
 }
