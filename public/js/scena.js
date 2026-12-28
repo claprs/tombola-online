@@ -405,8 +405,9 @@ function sistemaCartelle() {
   }
   postoCartelle(kk.length || 1).forEach((p, i) => {
     const c = O.cartelle[i]; if (!c) return; const r = ((i * 37) % 7 - 3) * .0035;
+    if (c.userData.volo) { c.userData.volo.ferma(false); c.userData.volo = null; } // la disposizione è cambiata mentre arrivava
     c.rotation.y = r; c.scale.setScalar(p.s);
-    if (c.userData.nuova) { c.userData.nuova = false; const z0 = p.z + 30; c.position.set(p.x, 3, z0); muovi(620, t => c.position.set(p.x, .1 + (1 - t) * 3, z0 + (p.z - z0) * t), { curva: esci, ritardo: 200 }); setTimeout(() => S.legno(.4), 620); } else c.position.set(p.x, .1, p.z);
+    if (c.userData.nuova) { c.userData.nuova = false; const z0 = p.z + 30; c.position.set(p.x, 3, z0); c.userData.volo = muovi(620, t => c.position.set(p.x, .1 + (1 - t) * 3, z0 + (p.z - z0) * t), { curva: esci, ritardo: 200 }); setTimeout(() => S.legno(.4), 620); } else c.position.set(p.x, .1, p.z);
   });
 }
 function faiCartella(celle, i, ris, opz) {
